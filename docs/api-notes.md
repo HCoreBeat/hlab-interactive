@@ -388,9 +388,14 @@ mostrando los archivos tocados por el agente.
 - `GET /api/agent?location[...]` → `{location, data:[{id, name, description, mode: "primary"|"subagent"|"all", hidden, model, permissions, ...}]}`.
   En una instalación limpia: `build` (mode `primary`) y `plan`.
 - `GET /api/model?location[...]` → `{location, data:[{id, modelID, providerID, name, variants[], cost[], status, enabled, limit:{context,input,output}}]}`.
-  La primera instantánea puede llegar antes de que terminen de inicializarse los plugins/proveedores;
-  si `data` está vacío al arrancar, vuelve a consultar el catálogo. En esta máquina, 10 modelos del
-  proveedor `opencode` (`big-pickle`, `deepseek-v4.1-flash-free`, …).
+  Parámetro opcional `types` (por defecto `chat`); el esquema público es `Model.Info`.
+  **Verificado en v2.4.2 (2026-12-05):** el catálogo se publica en dos tandas. `/api/info` responde
+  en ~350 ms, pero hasta ~1,4 s después `/api/model` devuelve 350 modelos (`openrouter` + `groq`)
+  sin los 12 del proveedor interno `opencode`; al estabilizarse devuelve 362. Igual pasa con
+  `/api/agent`: primero 7 agentes integrados (`build`, `plan`, `general`, `explore`, `compaction`,
+  `title`, `summary`) y ~2 s después los 29, incluidos los `.md` de `~/.config/opencode/agents/`.
+  Leer una sola vez al arrancar deja la UI con catálogos incompletos: la app los sondea hasta que
+  el tamaño deja de crecer y fusiona lo ya visto (`src/js/catalog.js`).
 - `GET /api/provider?location[...]` → `{location, data:[{id, name, ...}]}`.
 - `GET /api/command?location[...]` → `{location, data:[{name, description}]}` (vacío sin comandos
   de usuario). Los comandos internos (`/nueva`, `/abortar`, …) los aporta la app.

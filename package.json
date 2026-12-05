@@ -12,7 +12,8 @@
     "smoke": "node scripts/smoke.js",
     "build": "npm run build:i18n && electron-builder",
     "dist": "npm run build:highlight && npm run build:i18n && electron-builder --win --x64",
-    "pack": "npm run build:i18n && electron-builder --dir"
+    "pack": "npm run build:i18n && electron-builder --dir",
+    "test:catalog": "node scripts/test-catalog.js"
   },
   "devDependencies": {
     "electron": "^44.9.2",
