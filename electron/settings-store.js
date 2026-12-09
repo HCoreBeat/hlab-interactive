@@ -9,7 +9,7 @@ const DEFAULTS = {
   animations: true,
   fontSize: 14,
   speechRate: 1.02,
-  speechVoice: '',
+  speechVoice: 'ef_dora',
   // Compactación automática del contexto: es lo que evita que una sesión larga
   // acabe subiendo varios MB en cada mensaje. El umbral se mide en tokens de
   // contexto (entrada + caché leída) y se puede ajustar desde Ajustes.

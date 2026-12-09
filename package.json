@@ -1,6 +1,6 @@
 {
   "name": "hlab-interactive",
-  "version": "0.4.9",
+  "version": "0.4.10",
   "private": true,
   "description": "HLab Interactive: espacio visual para coordinar agentes de OpenCode",
   "main": "main.js",
@@ -10,10 +10,11 @@
     "start": "npm run build:highlight && npm run build:i18n && electron .",
     "start:demo": "npm run build:highlight && npm run build:i18n && electron . --demo",
     "smoke": "node scripts/smoke.js",
-    "build": "npm run build:i18n && electron-builder",
-    "dist": "npm run build:highlight && npm run build:i18n && electron-builder --win --x64",
-    "pack": "npm run build:i18n && electron-builder --dir",
-    "test:catalog": "node scripts/test-catalog.js"
+    "build": "npm run build:i18n && node scripts/check-kokoro-assets.js && electron-builder",
+    "dist": "npm run build:highlight && npm run build:i18n && node scripts/check-kokoro-assets.js && electron-builder --win --x64",
+    "pack": "npm run build:i18n && node scripts/check-kokoro-assets.js && electron-builder --dir",
+    "test:catalog": "node scripts/test-catalog.js",
+    "test:speech": "node scripts/test-kokoro-speech.js"
   },
   "devDependencies": {
     "electron": "^44.9.2",
@@ -48,6 +49,15 @@
         "to": "docs",
         "filter": [
           "**/*"
+        ]
+      },
+      {
+        "from": "model/Kokoro-82M-v1.0-ONNX",
+        "to": "model/Kokoro-82M-v1.0-ONNX",
+        "filter": [
+          "tokenizer.json",
+          "onnx/model.onnx",
+          "voices/*.bin"
         ]
       }
     ],
@@ -96,6 +106,10 @@
     ]
   },
   "dependencies": {
-    "highlight.js": "^11.12.0"
+    "@echogarden/espeak-ng-emscripten": "0.3.5",
+    "@pipedog/kokoro": "0.11.0",
+    "@pipedog/onnx": "0.11.0",
+    "highlight.js": "^11.12.0",
+    "onnxruntime-web": "1.30.0"
   }
 }

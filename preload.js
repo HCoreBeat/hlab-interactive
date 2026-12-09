@@ -49,6 +49,14 @@ const oc = {
       return subscribe('oc:settings:changed', callback);
     },
   },
+  speech: {
+    voices() {
+      return ipcRenderer.invoke('oc:speech:voices');
+    },
+    generate(text, voice, speed) {
+      return ipcRenderer.invoke('oc:speech:generate', { text, voice, speed });
+    },
+  },
   onEvent(callback) {
     return subscribe('oc:event', callback);
   },

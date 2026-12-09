@@ -6,6 +6,7 @@ const workspaceFile = require('./electron/workspace-file');
 const { SettingsStore } = require('./electron/settings-store');
 const { Backend } = require('./electron/backend');
 const { registerIpc } = require('./electron/ipc');
+const { KokoroSpeech } = require('./electron/kokoro-speech');
 
 const DEMO_FLAG = process.argv.includes('--demo');
 const UI_CHECK = process.argv.includes('--ui-check');
@@ -17,6 +18,7 @@ const MIN_HEIGHT = 650;
 let mainWindow = null;
 let settings = null;
 let backend = null;
+let kokoroSpeech = null;
 // Workspace pedido al arrancar con un archivo .hl (doble clic); el renderer lo recoge al estar listo.
 let pendingWorkspace = workspaceFile.workspaceFromArgv(process.argv)?.dir || null;
 
@@ -168,8 +170,9 @@ if (!gotLock) {
       }
     });
     backend = new Backend(settings);
+    kokoroSpeech = new KokoroSpeech({ app });
 
-    registerIpc({ backend, settings, getWindow: () => mainWindow, uiCheck: UI_CHECK });
+    registerIpc({ backend, settings, speech: kokoroSpeech, getWindow: () => mainWindow, uiCheck: UI_CHECK });
     buildMenu();
     createWindow();
 
@@ -213,6 +216,9 @@ if (!gotLock) {
     try { terminal.killAll(); } catch { /* ignore */ }
     try { require('./electron/traffic').flush(); } catch { /* ignore */ }
     try { backend?.dispose(); } catch { /* ignore */ }
+    void kokoroSpeech?.dispose().catch((error) => {
+      console.error('[kokoro] no se pudo liberar el modelo:', error.message);
+    });
     try { settings?.flush(); } catch { /* ignore */ }
   });
 

@@ -4,7 +4,7 @@ import { toast } from './toast.js';
 import { state, set as setState } from '../store.js';
 import { getVolume, setVolume } from './office/sound.js';
 import { request } from '../api.js';
-import { speechVoices, speakText } from './speech.js';
+import { loadSpeechVoices, pickVoice, speechVoices, speakText } from './speech.js';
 import { SUPPORTED_LOCALES, setLocale, currentLocale } from '../i18n.js';
 
 /**
@@ -244,24 +244,29 @@ export function openSettings({ onRestart, onDemoChange } = {}) {
       ]);
       const voiceSelect = el('select');
       const renderVoices = () => {
-        const selected = current.speechVoice || '';
+        const voices = speechVoices();
+        const selected = voices.some((voice) => voice.id === current.speechVoice)
+          ? current.speechVoice
+          : pickVoice('es').id;
         clear(voiceSelect);
-        voiceSelect.appendChild(new Option('Automática (mejor voz disponible)', '', false, !selected));
-        for (const voice of speechVoices()) {
+        for (const voice of voices) {
           voiceSelect.appendChild(new Option(
-            `${voice.name} · ${voice.lang}`,
-            voice.voiceURI,
+            voice.label,
+            voice.id,
             false,
-            voice.voiceURI === selected,
+            voice.id === selected,
           ));
         }
       };
       renderVoices();
       voiceSelect.addEventListener('change', () => save({ speechVoice: voiceSelect.value }));
-      if (window.speechSynthesis) {
-        window.speechSynthesis.addEventListener?.('voiceschanged', renderVoices);
-      }
+      loadSpeechVoices().then(renderVoices).catch((error) => {
+        toast(`No se pudieron cargar las voces Kokoro: ${error.message}`, 'error');
+      });
       field.appendChild(voiceSelect);
+      field.appendChild(el('small', {
+        text: 'Voces de Kokoro ejecutadas localmente; Español usa Dora por defecto.',
+      }));
       field.appendChild(el('button', {
         class: 'btn-small',
         type: 'button',
@@ -269,9 +274,10 @@ export function openSettings({ onRestart, onDemoChange } = {}) {
         title: 'Escuchar una frase de ejemplo con la voz elegida',
         onClick: () => {
           speakText('Hola, así sonará la lectura en voz alta de tus respuestas.', {
-            lang: document.documentElement.lang || navigator.language || 'es-ES',
+            lang: pickVoice('es', voiceSelect.value).lang,
             voiceURI: voiceSelect.value,
             rate: Number(current.speechRate) || 1.02,
+            onError: (error) => toast(`No se pudo generar la voz Kokoro: ${error.message}`, 'error', 7000),
           });
         },
       }));

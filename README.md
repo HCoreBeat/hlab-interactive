@@ -5,14 +5,14 @@ desde arriba** con cinco salas donde cada sesión es un personaje que camina, tr
 permisos, más un chat con streaming y paneles de actividad, archivos, terminal, contexto y
 MCP.
 
-Electron + HTML/CSS/JS sin bundler, sin frameworks y sin dependencias de red. La única
-dependencia npm es `electron` (devDependency).
+Electron + HTML/CSS/JS sin frameworks. El motor de voz Kokoro y su fonemizador multilingüe
+se ejecutan localmente; la app no descarga voces ni usa servicios de voz remotos.
 
 ---
 
 ## Requisitos
 
-- Windows 10/11 (probado), Node.js 20+.
+- Windows 10/11 (probado), Node.js 22.12+.
 - `opencode` **v2** instalado y en `PATH`:
 
   ```bash
@@ -43,6 +43,7 @@ npm start            # regenera bundles y abre la app
 npm run start:demo   # demo sin servidor
 npm run smoke        # comprobación de arranque
 npm run dist         # genera instalador y portable en dist/
+npm run test:speech  # valida Kokoro, eSpeak y una síntesis en español
 ```
 
 Antes de subir cambios, comprueba que `.gitignore` excluye `node_modules/`, `dist/`, logs,
@@ -151,9 +152,24 @@ Antes de subir cambios, comprueba que `.gitignore` excluye `node_modules/`, `dis
   commit y acciones **Confirmar / Enviar / Traer** con colores propios por tema (azul,
   verde y ámbar). `Esc` cierra primero el diff abierto y solo después el panel lateral.
   Todo se ejecuta con `git` del sistema acotado a la carpeta del proyecto y sin shell.
-- **Lectura en voz alta**: limpia Markdown/código, elige la voz más natural disponible
-  (neural/premium) y divide el texto en frases para que suelte fluido. En Ajustes puedes
-  elegir la voz y la velocidad.
+- **Lectura en voz alta**: limpia Markdown/código y genera voz local con Kokoro-82M
+  (`model.onnx`, ONNX Runtime Web y eSpeak NG). Español usa `ef_dora` por defecto; Ajustes
+  permite elegir voces de inglés, español, francés, hindi, italiano, japonés, portugués y
+  chino, además de la velocidad. El primer uso carga el modelo fp32 de 326 MB en memoria.
+  La distribución del fonemizador eSpeak NG usa GPL-3.0; consulta sus avisos y licencia
+  antes de redistribuir la aplicación.
+- **Assets de Kokoro**: coloca los archivos en
+  `model/Kokoro-82M-v1.0-ONNX/`. El empaquetado usa `tokenizer.json`,
+  `onnx/model.onnx` y todos los `voices/*.bin`. Se pueden quitar de `onnx/` las variantes
+  que no se empaquetan: `model_fp16.onnx`, `model_q4.onnx`, `model_q4f16.onnx`,
+  `model_q8f16.onnx`, `model_quantized.onnx`, `model_uint8.onnx` y
+  `model_uint8f16.onnx`. `config.json`, `tokenizer_config.json`, `README.md` y
+  `.gitattributes` tampoco se usan en ejecución. No elimines ningún `.bin` si quieres
+  conservar todas las voces e idiomas. La carpeta `/model/` está excluida de Git; descarga
+  los assets por separado desde [onnx-community/Kokoro-82M-ONNX en Hugging Face](https://huggingface.co/onnx-community/Kokoro-82M-ONNX)
+  y copia `tokenizer.json`, `onnx/model.onnx` y la carpeta `voices/` dentro de
+  `model/Kokoro-82M-v1.0-ONNX/`. Deben estar presentes localmente antes de ejecutar
+  `npm run pack` o `npm run dist`; el chequeo de assets detiene el empaquetado si faltan.
 - **Terminal**: consola directa de **PowerShell en la raíz del proyecto** (sin pasar por la
   sesión del agente). La caja de comandos es grande y acepta varias líneas (`Enter` ejecuta,
   `Mayús+Enter` añade línea); muestra la carpeta actual, salida en vivo, código de salida,

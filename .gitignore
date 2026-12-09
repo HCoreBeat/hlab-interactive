@@ -5,6 +5,9 @@ out/
 coverage/
 test-results/
 
+# Pesos de Kokoro; se descargan por separado y no se versionan
+/model/
+
 # Generados por npm start / npm run dist (se regeneran solos)
 src/js/i18n/catalogs.js
 src/js/util/highlight-engine.bundle.js

@@ -1854,15 +1854,25 @@ async function runUiCheck(win, { app, directory }) {
     );
 
     report.speechEngine = await win.webContents.executeJavaScript(`
-      (() => {
+      (async () => {
         const text = '# Título\\n\\nUse npm run dist y lea más.\\nSegunda frase.';
         const chunks = window.__ocSpeech?.chunks(text) || [];
+        const generated = await window.oc.speech.generate(
+          'Hola, esta es una prueba de voz Kokoro.',
+          'ef_dora',
+          1,
+        );
         return {
           chunks,
           voice: window.__ocSpeech?.voice('es-ES') || null,
+          sampleRate: generated.sampleRate,
+          sampleCount: generated.audio?.length || 0,
           ok: chunks.length >= 1 && chunks.every((item) => item.length <= 180)
             && !chunks.some((item) => item.includes('#'))
-            && chunks.join(' ').includes('npm run dist'),
+            && chunks.join(' ').includes('npm run dist')
+            && generated.sampleRate === 24000
+            && generated.audio instanceof Float32Array
+            && generated.audio.length > 24000,
         };
       })()
     `);

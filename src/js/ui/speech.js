@@ -1,45 +1,52 @@
 'use strict';
 
 /**
- * Lectura en voz alta con una voz lo más natural posible.
- * Markdown y código se convierten a texto legible, se parte en frases cortas
- * (Chrome corta utterances largas) y se encadena la reproducción.
+ * Kokoro playback. The model runs in Electron's main process; only generated
+ * PCM crosses the isolated preload bridge.
  */
 
-const NATURAL_HINTS = [
-  'natural', 'neural', 'premium', 'enhanced', 'google', 'online',
-  'microsoft aria', 'microsoft jenny', 'microsoft ana', 'samantha',
-  'daniel', 'hazel', 'eva', 'pablo', 'helena', 'monica', 'lucia', 'jorge',
-];
-const BAD_HINTS = [
-  'espeak', 'robot', 'compact', 'festival', 'pico', 'brain',
-  'microsoft david', 'microsoft zira', 'microsoft mark',
-];
+const DEFAULT_VOICE_ID = 'ef_dora';
+const VOICE_LANGUAGES = Object.freeze({
+  af: 'en-us',
+  am: 'en-us',
+  bf: 'en-gb',
+  bm: 'en-gb',
+  ef: 'es',
+  em: 'es',
+  ff: 'fr-fr',
+  hf: 'hi',
+  hm: 'hi',
+  if: 'it',
+  im: 'it',
+  jf: 'ja',
+  jm: 'ja',
+  pf: 'pt-br',
+  pm: 'pt-br',
+  zf: 'cmn',
+  zm: 'cmn',
+});
+const LANGUAGE_NAMES = Object.freeze({
+  'en-us': 'English (US)',
+  'en-gb': 'English (UK)',
+  es: 'Español',
+  'fr-fr': 'Français',
+  hi: 'हिन्दी',
+  it: 'Italiano',
+  ja: '日本語',
+  'pt-br': 'Português (Brasil)',
+  cmn: '中文',
+});
+const DEFAULT_VOICE = Object.freeze({
+  id: DEFAULT_VOICE_ID,
+  name: 'Dora',
+  lang: 'es',
+  language: 'Español',
+  gender: 'Femenina',
+  label: 'Español · Dora (femenina)',
+});
 
-export function speechVoices() {
-  if (typeof window === 'undefined' || !window.speechSynthesis) return [];
-  return window.speechSynthesis.getVoices() || [];
-}
-
-function voiceScore(voice, lang) {
-  const name = `${voice.name} ${voice.voiceURI}`.toLowerCase();
-  const wanted = String(lang || '').toLowerCase().split(/[-_]/)[0];
-  const actual = String(voice.lang || '').toLowerCase().split(/[-_]/)[0];
-  let score = actual === wanted ? 100 : (actual && !wanted ? 40 : 0);
-  for (const hint of NATURAL_HINTS) if (name.includes(hint)) score += 25;
-  for (const hint of BAD_HINTS) if (name.includes(hint)) score -= 80;
-  if (voice.localService) score += 5;
-  return score;
-}
-
-export function pickVoice(lang, voiceURI) {
-  const voices = speechVoices();
-  if (voiceURI) {
-    const chosen = voices.find((voice) => voice.voiceURI === voiceURI || voice.name === voiceURI);
-    if (chosen) return chosen;
-  }
-  return voices.slice().sort((a, b) => voiceScore(b, lang) - voiceScore(a, lang))[0] || null;
-}
+let availableVoices = [DEFAULT_VOICE];
+let audioContext = null;
 
 /** Convierte Markdown/código en texto que suene bien al leerse. */
 export function cleanSpeechText(text) {
@@ -88,66 +95,150 @@ export function speechChunks(text, maxLength = 180) {
   return chunks;
 }
 
+export function speechVoices() {
+  return availableVoices.slice();
+}
+
+export async function loadSpeechVoices() {
+  const voices = await window.oc.speech.voices();
+  if (!Array.isArray(voices) || !voices.some((voice) => voice.id === DEFAULT_VOICE_ID)) {
+    throw new Error('No se encontró la voz española predeterminada de Kokoro.');
+  }
+  availableVoices = voices;
+  return speechVoices();
+}
+
+function voiceFromId(id) {
+  const lang = VOICE_LANGUAGES[id.slice(0, 2)];
+  if (!lang) return null;
+  const name = id.slice(3).replace(/(?:^|_)([a-z])/g, (_match, letter) => ` ${letter.toUpperCase()}`).trim()
+    || id.toUpperCase();
+  const gender = id[1] === 'f' ? 'Femenina' : 'Masculina';
+  return {
+    id,
+    name,
+    lang,
+    language: LANGUAGE_NAMES[lang],
+    gender,
+    label: `${LANGUAGE_NAMES[lang]} · ${name} (${gender.toLowerCase()})`,
+  };
+}
+
+export function pickVoice(lang = 'es', voiceId = '') {
+  if (voiceId) {
+    const selected = availableVoices.find((voice) => voice.id === voiceId);
+    if (selected) return selected;
+    const known = voiceFromId(voiceId);
+    if (known) return known;
+  }
+  const wanted = String(lang || '').toLowerCase().split(/[-_]/)[0];
+  return availableVoices.find((voice) => voice.lang === wanted)
+    || availableVoices.find((voice) => voice.id === DEFAULT_VOICE_ID)
+    || DEFAULT_VOICE;
+}
+
+function getAudioContext() {
+  if (!audioContext || audioContext.state === 'closed') {
+    const Context = window.AudioContext || window.webkitAudioContext;
+    if (!Context) throw new Error('La reproducción de audio no está disponible en este sistema.');
+    audioContext = new Context();
+  }
+  return audioContext;
+}
+
 /**
- * Reproduce el texto y devuelve un controlador con cancel().
- * `onProgress(index, total)` permite pintar avance en el botón.
+ * Generates and plays each chunk in sequence. Returns a controller immediately
+ * so callers can stop playback even while the first inference is running.
  */
 export function speakText(text, options = {}) {
   const {
-    lang = 'es-ES', voiceURI = '', rate = 1.02, pitch = 1,
-    onStart, onEnd, onError, onProgress,
+    lang = 'es',
+    voiceURI = '',
+    rate = 1.02,
+    onStart,
+    onEnd,
+    onError,
+    onProgress,
   } = options;
-  const synthesis = window.speechSynthesis;
-  const Utterance = window.SpeechSynthesisUtterance;
-  if (!synthesis || typeof Utterance !== 'function') return null;
-
   const chunks = speechChunks(text);
-  if (chunks.length === 0) return null;
+  if (chunks.length === 0 || !window.oc?.speech?.generate) return null;
+
   const voice = pickVoice(lang, voiceURI);
-  let token = 0;
   let index = 0;
   let cancelled = false;
+  let source = null;
+  let timer = null;
+  let token = 0;
+  let context;
 
   const cancel = () => {
     cancelled = true;
     token += 1;
-    synthesis.cancel();
+    clearTimeout(timer);
+    if (source) {
+      source.onended = null;
+      try { source.stop(); } catch { /* ya terminó */ }
+      source = null;
+    }
   };
 
-  const speakNext = () => {
+  const fail = (error) => {
+    if (cancelled) return;
+    cancelled = true;
+    token += 1;
+    clearTimeout(timer);
+    if (source) {
+      source.onended = null;
+      try { source.stop(); } catch { /* ya terminó */ }
+      source = null;
+    }
+    onError?.(error);
+    onEnd?.();
+  };
+
+  const playNext = async () => {
     if (cancelled || index >= chunks.length) {
       if (!cancelled) onEnd?.();
       return;
     }
-    const myToken = token;
-    const utterance = new Utterance(chunks[index]);
-    utterance.lang = voice?.lang || lang;
-    if (voice) utterance.voice = voice;
-    utterance.rate = rate;
-    utterance.pitch = pitch;
-    utterance.volume = 1;
-    onProgress?.(index + 1, chunks.length);
-    if (index === 0) onStart?.();
-    index += 1;
-    utterance.onend = () => {
-      if (cancelled || token !== myToken) return;
-      // Chrome a veces deja de avanzar tras un utterance largo: un pequeño
-      // reset mantiene la cola viva sin cortar la frase anterior.
-      synthesis.pause();
-      synthesis.resume();
-      // Pausa breve entre frases: encadenarlas sin ningún hueco suena robótico.
-      setTimeout(() => {
-        if (!cancelled && token === myToken) speakNext();
-      }, 110);
-    };
-    utterance.onerror = (event) => {
-      if (cancelled || token !== myToken) return;
-      onError?.(event);
-      onEnd?.();
-    };
-    synthesis.speak(utterance);
+
+    const currentToken = token;
+    const chunkIndex = index++;
+    onProgress?.(chunkIndex + 1, chunks.length);
+
+    try {
+      const result = await window.oc.speech.generate(chunks[chunkIndex], voice.id, rate);
+      if (cancelled || token !== currentToken) return;
+      if (!(result?.audio instanceof Float32Array) || result.audio.length === 0) {
+        throw new Error('Kokoro devolvió audio vacío.');
+      }
+
+      const buffer = context.createBuffer(1, result.audio.length, result.sampleRate);
+      buffer.copyToChannel(result.audio, 0);
+      source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(context.destination);
+      source.onended = () => {
+        source = null;
+        if (cancelled || token !== currentToken) return;
+        timer = setTimeout(() => { void playNext(); }, 110);
+      };
+      source.start();
+    } catch (error) {
+      if (cancelled || token !== currentToken) return;
+      fail(error);
+    }
   };
 
-  speakNext();
+  try {
+    context = getAudioContext();
+    void context.resume().catch(fail);
+  } catch (error) {
+    queueMicrotask(() => fail(error));
+    return { cancel, chunks: chunks.length };
+  }
+
+  onStart?.();
+  void playNext();
   return { cancel, chunks: chunks.length };
 }

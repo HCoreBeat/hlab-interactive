@@ -790,6 +790,7 @@
   "Velocidad de lectura": "Speech speed",
   "Voz para leer en voz alta": "Read-aloud voice",
   "Automática (mejor voz disponible)": "Automatic (best available voice)",
+  "Voces de Kokoro ejecutadas localmente; Español usa Dora por defecto.": "Kokoro voices run locally; Spanish uses Dora by default.",
   "Leyendo": "Reading",
   "▶ Probar voz": "▶ Test voice",
   "Los adjuntos superan el límite conjunto de 6 MB por mensaje": "Attachments exceed the combined 6 MB per-message limit",

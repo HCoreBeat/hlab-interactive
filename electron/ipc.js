@@ -158,7 +158,7 @@ function assertPath(path) {
  * Registers every IPC channel. All arguments coming from the renderer are
  * validated here before touching the backend.
  */
-function registerIpc({ backend, settings, getWindow, uiCheck }) {
+function registerIpc({ backend, settings, speech, getWindow, uiCheck }) {
   ipcMain.handle('oc:request', async (_event, method, path, options) => {
     try {
       const verb = String(method || 'GET').toUpperCase();
@@ -236,6 +236,25 @@ function registerIpc({ backend, settings, getWindow, uiCheck }) {
       window.webContents.send('oc:settings:changed', next);
     }
     return next;
+  });
+
+  ipcMain.handle('oc:speech:voices', async () => speech.voices());
+  ipcMain.handle('oc:speech:generate', async (_event, request = {}) => {
+    if (!plainObject(request)) throw new Error('Solicitud de voz no válida.');
+    if (typeof request.text !== 'string' || request.text.length > 3000) {
+      throw new Error('El texto para voz no es válido.');
+    }
+    if (typeof request.voice !== 'string' || request.voice.length > 80) {
+      throw new Error('La voz de Kokoro no es válida.');
+    }
+    if (!Number.isFinite(request.speed) || request.speed < 0.5 || request.speed > 2) {
+      throw new Error('La velocidad de voz debe estar entre 0.5 y 2.');
+    }
+    return speech.generate({
+      text: request.text,
+      voice: request.voice,
+      speed: request.speed,
+    });
   });
 
   ipcMain.handle('oc:open-external', async (_event, url) => {

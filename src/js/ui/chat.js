@@ -400,7 +400,7 @@ export function mountChat(handlers) {
 
     const settings = state.settings || {};
     const controller = speakText(text, {
-      lang: document.documentElement.lang || navigator.language || 'es-ES',
+      lang: 'es',
       voiceURI: settings.speechVoice || '',
       rate: Number(settings.speechRate) || 1.02,
       onStart: () => {
@@ -413,7 +413,10 @@ export function mountChat(handlers) {
         if (button) button.title = `Leyendo ${index}/${total} · detener`;
       },
       onEnd: () => finishSpeech(controller),
-      onError: () => finishSpeech(controller),
+      onError: (error) => {
+        toast(`No se pudo generar la voz Kokoro: ${error.message}`, 'error', 7000);
+        finishSpeech(controller);
+      },
     });
     if (!controller) {
       toast('La lectura en voz alta no está disponible en este sistema.', 'warn');
