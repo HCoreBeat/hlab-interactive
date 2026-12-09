@@ -41,7 +41,10 @@
       "electron/**/*",
       "src/**/*",
       "package.json",
-      "node_modules/electron/**/*"
+      "node_modules/electron/**/*",
+      "!node_modules/onnxruntime-node/bin/napi-v6/darwin/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/linux/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**"
     ],
     "extraResources": [
       {
@@ -110,6 +113,7 @@
     "@pipedog/kokoro": "0.11.0",
     "@pipedog/onnx": "0.11.0",
     "highlight.js": "^11.12.0",
+    "onnxruntime-node": "1.30.0",
     "onnxruntime-web": "1.30.0"
   }
 }

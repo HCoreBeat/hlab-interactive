@@ -153,9 +153,11 @@ Antes de subir cambios, comprueba que `.gitignore` excluye `node_modules/`, `dis
   verde y ámbar). `Esc` cierra primero el diff abierto y solo después el panel lateral.
   Todo se ejecuta con `git` del sistema acotado a la carpeta del proyecto y sin shell.
 - **Lectura en voz alta**: limpia Markdown/código y genera voz local con Kokoro-82M
-  (`model.onnx`, ONNX Runtime Web y eSpeak NG). Español usa `ef_dora` por defecto; Ajustes
+  (`model.onnx`, ONNX Runtime nativo y eSpeak NG) en un worker separado para mantener
+  receptiva la interfaz durante la síntesis. Español usa `ef_dora` por defecto; Ajustes
   permite elegir voces de inglés, español, francés, hindi, italiano, japonés, portugués y
-  chino, además de la velocidad. El primer uso carga el modelo fp32 de 326 MB en memoria.
+  chino, además de la velocidad. El primer uso carga el modelo fp32 de 326 MB en memoria;
+  el runtime nativo acelera la generación de audio y aumenta el tamaño de la distribución.
   La distribución del fonemizador eSpeak NG usa GPL-3.0; consulta sus avisos y licencia
   antes de redistribuir la aplicación.
 - **Assets de Kokoro**: coloca los archivos en

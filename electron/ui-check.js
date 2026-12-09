@@ -29,7 +29,6 @@ async function capture(win, directory, name) {
   const image = await win.webContents.capturePage();
   const file = path.join(directory, name);
   fs.writeFileSync(file, image.toPNG());
-  console.log(`[ui-check] captura: ${file}`);
 }
 
 async function clickFirstDesk(win) {
@@ -469,7 +468,14 @@ async function questionSnapshot(win) {
 async function runUiCheck(win, { app, directory }) {
   const target = directory || path.join(process.env.TEMP || '.', 'oc-ui-check');
   fs.mkdirSync(target, { recursive: true });
-  const report = { directory: target, workspaceArg: workspaceFile.workspaceFromArgv(process.argv) };
+  const report = {
+    directory: target,
+    reportFile: path.join(target, 'report.json'),
+    workspaceArg: workspaceFile.workspaceFromArgv(process.argv),
+  };
+  const writeReport = () => {
+    fs.writeFileSync(report.reportFile, JSON.stringify(report, null, 2));
+  };
 
   try {
     await sleep(4000);
@@ -497,7 +503,7 @@ async function runUiCheck(win, { app, directory }) {
     if (process.env.OC_UI_READONLY === '1') {
       report.readonly = true;
       report.summary = await summary(win);
-      console.log('[ui-check] informe:', JSON.stringify(report, null, 2));
+      writeReport();
       app.quit();
       return;
     }
@@ -1881,14 +1887,12 @@ async function runUiCheck(win, { app, directory }) {
       report.summary = await summary(win);
     } catch (e) {
       report.summaryError = e.message;
-      console.warn('[ui-check] summary failed:', e.message);
     }
   } catch (error) {
     report.error = error.message;
-    console.error('[ui-check] error:', error);
   }
 
-  console.log('[ui-check] informe:', JSON.stringify(report, null, 2));
+  writeReport();
   app.quit();
 }
 

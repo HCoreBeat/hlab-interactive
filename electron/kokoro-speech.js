@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { Worker } = require('node:worker_threads');
 
 const MODEL_DIRECTORY = 'Kokoro-82M-v1.0-ONNX';
 const VOICE_LANGUAGES = Object.freeze({
@@ -63,19 +64,23 @@ class KokoroSpeech {
       : path.join(app.getAppPath(), 'model', MODEL_DIRECTORY);
     this.modelPath = path.join(this.modelDirectory, 'onnx', 'model.onnx');
     this.voicesDirectory = path.join(this.modelDirectory, 'voices');
-    this.loading = null;
-    this.runtime = null;
+    this.voiceList = null;
+    this.worker = null;
+    this.requestId = 0;
+    this.pending = new Map();
   }
 
   voices() {
+    if (this.voiceList) return this.voiceList.slice();
     if (!fs.existsSync(this.voicesDirectory)) {
       throw new Error(`No se encontró la carpeta de voces de Kokoro: ${this.voicesDirectory}`);
     }
 
-    return fs.readdirSync(this.voicesDirectory)
+    this.voiceList = fs.readdirSync(this.voicesDirectory)
       .filter((file) => file.endsWith('.bin'))
       .map((file) => voiceMetadata(path.basename(file, '.bin')))
       .sort((a, b) => a.label.localeCompare(b.label));
+    return this.voiceList.slice();
   }
 
   async generate({ text, voice, speed }) {
@@ -88,81 +93,77 @@ class KokoroSpeech {
       throw new Error('La velocidad de voz debe estar entre 0.5 y 2.');
     }
 
-    const runtime = await this.#getRuntime();
-    const [audio, sampleRate] = await runtime.kokoro.create(text, {
-      voice: selected.id,
-      lang: selected.lang,
-      speed,
-    });
-    if (!(audio instanceof Float32Array) || audio.length === 0 || sampleRate !== 24000) {
+    const result = await this.#request({ text, voice: selected.id, lang: selected.lang, speed });
+    if (!(result.audio instanceof Float32Array) || result.audio.length === 0 || result.sampleRate !== 24000) {
       throw new Error('Kokoro devolvió audio vacío o con un formato inesperado.');
     }
-    return { audio, sampleRate };
+    return result;
   }
 
-  async #getRuntime() {
-    if (this.runtime) return this.runtime;
-    if (!this.loading) {
-      this.loading = this.#loadRuntime().then((runtime) => {
-        this.runtime = runtime;
-        return runtime;
-      }).catch((error) => {
-        this.loading = null;
-        throw error;
-      });
-    }
-    return this.loading;
-  }
-
-  async #loadRuntime() {
-    const tokenizerPath = path.join(this.modelDirectory, 'tokenizer.json');
-    for (const [label, file] of [['modelo ONNX', this.modelPath], ['tokenizador', tokenizerPath]]) {
-      if (!fs.existsSync(file)) {
-        throw new Error(`No se encontró el ${label} local de Kokoro: ${file}`);
-      }
-    }
-
-    const [{ Kokoro }, { createWebBackend }] = await Promise.all([
-      import('@pipedog/kokoro'),
-      import('@pipedog/onnx'),
-    ]);
-    const tokenizer = JSON.parse(fs.readFileSync(tokenizerPath, 'utf8'));
-    const vocab = tokenizer?.model?.vocab;
-    if (!vocab || typeof vocab !== 'object' || Array.isArray(vocab)) {
-      throw new Error('El tokenizer.json de Kokoro no contiene un vocabulario válido.');
-    }
-
-    const voiceFiles = this.voices();
-    if (voiceFiles.length === 0) throw new Error('No hay voces Kokoro instaladas.');
-    const voiceStyles = new Map();
-    for (const voice of voiceFiles) {
-      const file = path.join(this.voicesDirectory, `${voice.id}.bin`);
-      const bytes = fs.readFileSync(file);
-      const bytesPerRow = Float32Array.BYTES_PER_ELEMENT * VOICE_DIMENSIONS;
-      const rows = bytes.byteLength / bytesPerRow;
-      if (!Number.isInteger(rows) || rows < 510) {
-        throw new Error(`El archivo de voz de Kokoro está incompleto o dañado: ${file}`);
-      }
-      const data = new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-      voiceStyles.set(voice.id, { data, shape: [rows, 1, VOICE_DIMENSIONS] });
-    }
-
-    const backend = await createWebBackend();
-    const session = await backend.createSession(this.modelPath, {
-      forceCpu: true,
-      executionMode: 'sequential',
+  #getWorker() {
+    if (this.worker) return this.worker;
+    const worker = new Worker(path.join(__dirname, 'kokoro-speech-worker.js'), {
+      workerData: { modelDirectory: this.modelDirectory },
     });
-    return {
-      kokoro: new Kokoro(session, voiceStyles, { vocab }),
-      session,
-    };
+    worker.on('message', (message) => this.#onMessage(message));
+    worker.on('error', (error) => this.#failWorker(worker, error));
+    worker.on('exit', (code) => {
+      if (this.worker === worker && code !== 0) {
+        this.#failWorker(worker, new Error(`El worker de Kokoro terminó inesperadamente (código ${code}).`));
+      } else if (this.worker === worker) {
+        this.worker = null;
+        this.#rejectPending(new Error('El worker de Kokoro se cerró antes de completar la solicitud.'));
+      }
+    });
+    this.worker = worker;
+    return worker;
+  }
+
+  #request(request) {
+    const worker = this.#getWorker();
+    const id = ++this.requestId;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      try {
+        worker.postMessage({ id, ...request });
+      } catch (error) {
+        this.pending.delete(id);
+        reject(error);
+      }
+    });
+  }
+
+  #onMessage(message) {
+    const pending = this.pending.get(message?.id);
+    if (!pending) return;
+    this.pending.delete(message.id);
+    if (!message.ok) {
+      pending.reject(new Error(message.error || 'Falló la síntesis de Kokoro.'));
+      return;
+    }
+    pending.resolve({
+      audio: new Float32Array(message.audio),
+      sampleRate: message.sampleRate,
+    });
+  }
+
+  #rejectPending(error) {
+    for (const pending of this.pending.values()) pending.reject(error);
+    this.pending.clear();
+  }
+
+  #failWorker(worker, error) {
+    if (this.worker !== worker) return;
+    this.worker = null;
+    this.#rejectPending(error);
+    void worker.terminate();
   }
 
   async dispose() {
-    const runtime = this.runtime || (this.loading ? await this.loading : null);
-    this.runtime = null;
-    this.loading = null;
-    if (runtime?.session) await runtime.session.dispose();
+    const worker = this.worker;
+    this.worker = null;
+    this.#rejectPending(new Error('El motor de voz se está cerrando.'));
+    if (worker) await worker.terminate();
   }
 }
 

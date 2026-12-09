@@ -39,11 +39,19 @@ async function main() {
     assert.ok(tokenizer.tokenize(phonemes).length > 0, `fonemización vacía para ${voice}`);
   }
 
-  const result = await speech.generate({
-    text: 'Hola, esta es una prueba de voz en español.',
-    voice: 'ef_dora',
-    speed: 1,
-  });
+  let eventLoopTicks = 0;
+  const heartbeat = setInterval(() => { eventLoopTicks += 1; }, 25);
+  let result;
+  try {
+    result = await speech.generate({
+      text: 'Hola, esta es una prueba de voz en español.',
+      voice: 'ef_dora',
+      speed: 1,
+    });
+  } finally {
+    clearInterval(heartbeat);
+  }
+  assert.ok(eventLoopTicks >= 2, 'la síntesis bloqueó el hilo principal');
   assert.equal(result.sampleRate, 24000);
   assert.ok(result.audio.length > 24000);
   assert.ok(result.audio.some((sample) => Number.isFinite(sample) && sample !== 0));
