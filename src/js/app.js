@@ -22,7 +22,7 @@ import { openSettings } from './ui/settings.js';
 import { showWelcome, hideWelcome } from './ui/welcome.js';
 import { toast, toastError } from './ui/toast.js';
 import { mountCommandPalette } from './ui/command-palette.js';
-import { openSessionSwitch, openModelPicker, openAgentPicker, openLogsWindow } from './ui/dialogs.js';
+import { openSessionSwitch, openModelPicker, openAgentPicker, openLogsWindow, openRenameSession } from './ui/dialogs.js';
 import { showTab, applyPanelState, initPanelRouter, activePanelInstance, PANEL_KEYS } from './ui/panel-tabs.js';
 import { mountSplitters } from './ui/splitters.js';
 import { openSetupDialog, checkEnvironmentOnStart } from './ui/setup-dialog.js';
@@ -71,6 +71,7 @@ const handlers = {
   onSelectSession: (sessionID) => selectSession(sessionID),
   onNewSession: () => newSession(),
   onDeleteSession: (session) => controller.deleteSession(session),
+  onRenameSession: (session) => openRenameSession(session),
   onCleanSubagents: (session) => controller.cleanSubagents(session),
   onSend: (text) => controller.submitPrompt(text),
   onRetryLast: () => controller.retryLast(),
@@ -558,7 +559,9 @@ async function newSession({ silent = false } = {}) {
   const selectedModel = state.models.find((item) => item.providerID === state.selection.providerID
     && (item.modelID === state.selection.modelID || item.id === state.selection.modelID));
   const model = selectedModel ? { id: selectedModel.id, providerID: selectedModel.providerID } : null;
-  const result = await createSession({ title: `Sesión ${state.sessions.length + 1}`, agent, model });
+  // Sin título: OpenCode pone uno automático tras el primer mensaje (verificado
+  // en 2.4.2). Forzar «Sesión N» impedía ese título y dejaba nombres inútiles.
+  const result = await createSession({ agent, model });
   if (!result.ok) {
     toastError(result.error, 'No se pudo crear la sesión');
     return;

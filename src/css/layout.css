@@ -586,6 +586,7 @@ body.is-resizing .side-panel { transition: none; }
   border-bottom: 1px solid var(--border);
 }
 .chat-head h2 { font-size: 0.72rem; }
+#chat-title { cursor: text; }
 .chat-head .muted { flex: none; }
 
 .office-body {

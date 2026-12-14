@@ -60,6 +60,15 @@ export async function setSessionArchived(sessionID, archived = true) {
   return api('PATCH', sessionPath(sessionID), { body: { archived: Boolean(archived) } });
 }
 
+/**
+ * Renombra una sesión (`PATCH {title}`, verificado contra opencode 2.4.2).
+ * Ojo: `title: null` o `''` es un no-op en el servidor (no vuelve al título
+ * automático), así que la UI no debe ofrecerlo como «quitar nombre».
+ */
+export async function renameSession(sessionID, title) {
+  return api('PATCH', sessionPath(sessionID), { body: { title: String(title || '').trim() } });
+}
+
 export async function createSession({ title, agent, model, permissions } = {}) {
   const { project } = getState();
   const body = { location: { directory: project.dir } };

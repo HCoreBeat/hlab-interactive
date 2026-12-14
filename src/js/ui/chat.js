@@ -11,8 +11,9 @@ import { toast } from './toast.js';
 import { agentAvatar, userAvatar, typingIndicator } from './chat-avatars.js';
 import { speakText } from './speech.js';
 import {
-  mountAttachments, openLightbox, stageAttachments, imagesOfMessage, attachmentsOfMessage,
+  mountAttachments, openLightbox, stageAttachments, imagesOfMessage, videosOfMessage, attachmentsOfMessage,
 } from './attachments.js';
+import { openRenameSession } from './dialogs.js';
 import { mountChatSearch } from './chat-search.js';
 import { pushEscape } from './escape-stack.js';
 
@@ -71,8 +72,22 @@ function imagesGallery(message) {
   }, [el('img', { src: image.src, alt: image.name, loading: 'lazy', decoding: 'async' })])));
 }
 
+/** Reproductor de los vídeos enviados en un mensaje. */
+function videosGallery(message) {
+  const videos = videosOfMessage(message, state.activeSessionId);
+  if (videos.length === 0) return null;
+  return el('div', { class: 'msg-videos' }, videos.map((video) => el('video', {
+    class: 'msg-video',
+    src: video.src,
+    controls: true,
+    preload: 'metadata',
+    title: video.name,
+  })));
+}
+
 function textAttachmentList(message) {
-  const files = attachmentsOfMessage(message, state.activeSessionId).filter((file) => file.kind !== 'image');
+  const files = attachmentsOfMessage(message, state.activeSessionId)
+    .filter((file) => file.kind !== 'image' && file.kind !== 'video');
   if (files.length === 0) return null;
   return el('div', { class: 'msg-file-attachments' }, files.map((file) => el('span', {
     class: 'msg-file-attachment',
@@ -99,6 +114,7 @@ function renderMessage(message, options = {}) {
       userAvatar(),
       el('div', { class: 'msg-body' }, [
         imagesGallery(message),
+        videosGallery(message),
         textAttachmentList(message),
         el('div', { class: 'bubble', text: message.text || '' }),
         el('div', { class: 'msg-stats' }, [el('span', { text: formatTime(message.time) })]),
@@ -177,6 +193,13 @@ export function mountChat(handlers) {
   const title = document.getElementById('chat-title');
   const subtitle = document.getElementById('chat-subtitle');
   const hint = document.getElementById('composer-hint');
+  const renameButton = document.getElementById('chat-rename');
+  const renameActive = () => {
+    const session = activeSession();
+    if (session) openRenameSession(session);
+  };
+  renameButton?.addEventListener('click', renameActive);
+  title.addEventListener('dblclick', renameActive);
   const autocomplete = document.getElementById('autocomplete');
   const jumpButton = el('button', {
     class: 'chat-jump',
@@ -494,6 +517,11 @@ export function mountChat(handlers) {
     updateAnchor();
 
     title.textContent = session ? session.title || 'Sesión sin título' : 'Chat';
+    title.title = session ? 'Renombrar sesión (doble clic)' : '';
+    if (renameButton) {
+      renameButton.hidden = !session;
+      renameButton.disabled = !session;
+    }
     subtitle.textContent = session?.time?.updated ? `actualizada ${formatTime(session.time.updated)}` : '';
     sendButton.textContent = runtimeOf(sessionID).busy ? 'Detener' : 'Enviar';
     sendButton.classList.toggle('is-stop', Boolean(sessionID && runtimeOf(sessionID).busy));

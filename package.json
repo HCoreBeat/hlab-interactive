@@ -14,7 +14,8 @@
     "dist": "npm run build:highlight && npm run build:i18n && node scripts/check-kokoro-assets.js && electron-builder --win --x64",
     "pack": "npm run build:i18n && node scripts/check-kokoro-assets.js && electron-builder --dir",
     "test:catalog": "node scripts/test-catalog.js",
-    "test:speech": "node scripts/test-kokoro-speech.js"
+    "test:speech": "node scripts/test-kokoro-speech.js",
+    "test:attachments": "node scripts/test-attachments.js"
   },
   "devDependencies": {
     "electron": "^44.9.2",

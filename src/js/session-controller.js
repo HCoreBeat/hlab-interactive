@@ -77,6 +77,7 @@ export function createSessionController({ selectSession, showTab, reloadSessions
   async function submitPrompt(text) {
     const attachments = consumeStagedAttachments();
     const images = attachments.filter((file) => file.kind === 'image');
+    const videos = attachments.filter((file) => file.kind === 'video');
     const session = activeSession();
     if (!session) {
       toast('No hay una sesión activa.', 'warn');
@@ -105,7 +106,10 @@ export function createSessionController({ selectSession, showTab, reloadSessions
       return true;
     }
     if (syncSelection) await syncSelection(session);
-    const promptText = text || (images.length > 0 ? 'Revisa la imagen adjunta.' : 'Revisa los archivos adjuntos.');
+    const promptText = text
+      || (videos.length > 0
+        ? (videos.length === 1 ? 'Revisa el vídeo adjunto.' : 'Revisa los vídeos adjuntos.')
+        : images.length > 0 ? 'Revisa la imagen adjunta.' : 'Revisa los archivos adjuntos.');
     // se registran ANTES de enviar: el evento del servidor puede pintar el mensaje antes de que responda la API
     rememberSent(session.id, promptText, attachments);
     const result = await sendPromptApi(session.id, contextPreamble(session) + promptText, attachments);
@@ -142,7 +146,7 @@ export function createSessionController({ selectSession, showTab, reloadSessions
     }
     const attachments = attachmentsOfMessage(last, session.id).map((file) => ({
       dataUrl: file.src,
-      mime: file.mime || (file.kind === 'image' ? 'image/png' : 'text/plain'),
+      mime: file.mime || (file.kind === 'video' ? 'video/mp4' : file.kind === 'image' ? 'image/png' : 'text/plain'),
       name: file.name,
       kind: file.kind,
     })).filter((image) => image.dataUrl.startsWith('data:'));

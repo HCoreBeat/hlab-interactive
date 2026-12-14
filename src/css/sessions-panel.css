@@ -118,7 +118,8 @@
   line-height: 1.4;
 }
 
-.sp-delete {
+.sp-delete,
+.sp-rename {
   flex: none;
   display: grid;
   place-items: center;
@@ -133,10 +134,14 @@
   opacity: 0;
   transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
 }
-.sp-delete svg { width: 14px; height: 14px; }
+.sp-delete svg,
+.sp-rename svg { width: 14px; height: 14px; }
 .session-item.sp-item:hover .sp-delete,
-.session-item.sp-item:focus-within .sp-delete { opacity: 1; }
+.session-item.sp-item:hover .sp-rename,
+.session-item.sp-item:focus-within .sp-delete,
+.session-item.sp-item:focus-within .sp-rename { opacity: 1; }
 .sp-delete:hover { background: var(--red-soft); color: var(--red); }
+.sp-rename:hover { background: var(--accent-soft); color: var(--accent); }
 
 /* --- segunda línea: rol, agente y estado -------------------------------- */
 

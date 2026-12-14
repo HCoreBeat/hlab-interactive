@@ -109,6 +109,19 @@ export function mountSessions(container, handlers) {
     ]);
   }
 
+  function renameButton(session, size) {
+    return el('button', {
+      class: 'sp-rename',
+      type: 'button',
+      'aria-label': 'Renombrar sesión',
+      title: 'Renombrar sesión',
+      onClick: (event) => {
+        event.stopPropagation();
+        handlers.onRenameSession?.(session);
+      },
+    }, [uiIcon('pencil', size)]);
+  }
+
   function deleteButton(session, size) {
     return el('button', {
       class: 'sp-delete',
@@ -174,6 +187,7 @@ export function mountSessions(container, handlers) {
       }));
     }
     head.appendChild(el('span', { class: 'sp-title', text: title, title }));
+    head.appendChild(renameButton(session, 14));
     head.appendChild(deleteButton(session, 15));
 
     const sub = el('div', { class: 'sp-sub' });

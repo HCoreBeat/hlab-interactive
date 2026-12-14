@@ -8,26 +8,43 @@
 import { el } from '../util/dom.js';
 import { state, set, activeSession, patchSession, primaryAgents, subagentAgents } from '../store.js';
 import { pinModel, variantOf, variantsOf, variantLabel } from '../model-prefs.js';
-import { request } from '../api.js';
-import { toast } from './toast.js';
+import { request, renameSession } from '../api.js';
+import { toast, toastError } from './toast.js';
 import { openModal } from './modal.js';
 import { uiIcon } from '../util/ui-icons.js';
 
 function openList({ title, items, onPick }) {
+  const rowFor = (item) => {
+    const button = el('button', {
+      class: item.className || 'session-switch-btn',
+      type: 'button',
+      title: item.title || item.label,
+      text: item.label,
+      disabled: Boolean(item.disabled),
+      onClick: () => {
+        modal.remove();
+        onPick(item);
+      },
+    });
+    if (typeof item.onRename !== 'function') return button;
+    return el('div', { class: 'session-switch-row' }, [
+      button,
+      el('button', {
+        class: 'btn-small session-switch-rename',
+        type: 'button',
+        title: 'Renombrar sesión',
+        'aria-label': 'Renombrar sesión',
+        onClick: (event) => {
+          event.stopPropagation();
+          item.onRename(item);
+        },
+      }, [uiIcon('pencil', 14)]),
+    ]);
+  };
   const modal = el('div', { class: 'modal-backdrop' }, [
     el('div', { class: 'modal' }, [
       el('div', { class: 'modal-header' }, [el('h3', { text: title })]),
-      el('div', { class: 'modal-body' }, items.map((item) => el('button', {
-        class: item.className || 'session-switch-btn',
-        type: 'button',
-        title: item.title || item.label,
-        text: item.label,
-        disabled: Boolean(item.disabled),
-        onClick: () => {
-          modal.remove();
-          onPick(item);
-        },
-      }))),
+      el('div', { class: 'modal-body' }, items.map(rowFor)),
     ]),
   ]);
   modal.addEventListener('click', (event) => {
@@ -45,9 +62,79 @@ export function openSessionSwitch(onSelect) {
   }
   openList({
     title: 'Cambiar sesión',
-    items: sessions.map((session) => ({ label: session.title || session.id, value: session.id })),
+    items: sessions.map((session) => ({
+      label: session.title || 'Sesión sin título',
+      value: session.id,
+      onRename: () => {
+        document.querySelector('.modal-backdrop')?.remove();
+        openRenameSession(session, { afterSave: () => openSessionSwitch(onSelect) });
+      },
+    })),
     onPick: (item) => onSelect(item.value),
   });
+}
+
+/**
+ * Renombra una sesión (la activa por defecto). Las sesiones nuevas ya nacen
+ * sin título y OpenCode les pone uno automático tras el primer mensaje; esto
+ * es para ponerles otro nombre o renombrar las antiguas «Sesión N».
+ */
+export function openRenameSession(session, { afterSave } = {}) {
+  const target = session || activeSession();
+  if (!target) {
+    toast('No hay una sesión activa.', 'warn');
+    return;
+  }
+  const input = el('input', {
+    type: 'text',
+    class: 'rename-session-input',
+    value: target.title || '',
+    placeholder: 'Nombre de la sesión…',
+    'aria-label': 'Nombre de la sesión',
+    maxlength: '120',
+  });
+  const save = async () => {
+    const title = input.value.trim();
+    if (!title) {
+      toast('Escribe un nombre para la sesión.', 'warn');
+      input.focus();
+      return;
+    }
+    if (title === target.title) {
+      handle.close();
+      return;
+    }
+    const result = await renameSession(target.id, title);
+    if (!result.ok) {
+      toastError(result.error, 'No se pudo renombrar la sesión');
+      return;
+    }
+    patchSession(target.id, { title });
+    handle.close();
+    toast('Sesión renombrada', 'success');
+    afterSave?.(title);
+  };
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      save();
+    }
+  });
+  const handle = openModal({
+    title: 'Renombrar sesión',
+    body: [
+      el('p', {
+        class: 'muted tiny',
+        text: 'OpenCode titula automáticamente las sesiones nuevas tras el primer mensaje; aquí puedes ponerle otro nombre.',
+      }),
+      input,
+    ],
+    footer: [
+      el('button', { class: 'btn-small', type: 'button', text: 'Cancelar', onClick: () => handle.close() }),
+      el('button', { class: 'btn-primary', type: 'button', text: 'Guardar', onClick: () => save() }),
+    ],
+  });
+  setTimeout(() => { input.focus(); input.select?.(); }, 30);
 }
 
 export function openModelPicker() {

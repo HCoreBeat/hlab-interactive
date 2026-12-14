@@ -177,6 +177,24 @@ Todos devuelven JSON salvo donde se indica. Errores: `4xx/5xx` con
 // POST /api/session/:id/agent      -> { "agent": "build" }
 ```
 
+> **Títulos de sesión y adjuntos de vídeo (verificado en vivo v2.4.2, 2026-12-14).**
+> - Crear la sesión **sin** `title` deja `title` vacío y el agente `title` integrado le pone
+>   uno automático tras el primer turno (llega por `session.updated`). Si se crea ya con
+>   título, ese título se queda para siempre.
+> - Renombrar = `PATCH /api/session/:id {title}` (204, verificado con GET posterior).
+>   `title: null` y `title: ""` son **no-op**: el servidor conserva el título anterior y no
+>   vuelve a titular en automático; no hay forma de «des-poner» un nombre por API.
+> - En `POST /prompt`, `files[]` acepta `{uri: "data:video/mp4;base64,…", name}` igual que
+>   imágenes. El servidor lo guarda como `{data: <base64 sin prefijo>, mime: "video/mp4",
+>   source: {type: "inline"}, name}` y al recargar llega en `payload.files[]` con esa forma.
+> - **Ojo:** que el servidor acepte el vídeo no garantiza que llegue al modelo. Con las
+>   pasarelas gratuitas probadas (`opencode/muse-ember-1.1-free`, `opencode/mimo-v2.6-flash-free`,
+>   `openrouter/nvidia/nemotron-3.5-super-vl:free`), la conversión a formato de proveedor
+>   inserta un aviso de «el modelo no admite entrada de vídeo» aunque el catálogo declara
+>   `capabilities.input` con `"video"` (93 modelos). La entrega dependerá del proveedor
+>   (p. ej. un Gemini directo). La app avisa cuando el catálogo dice que el modelo no admite
+>   vídeo, pero no puede prometer la entrega en pasarelas que lo descartan.
+
 Respuesta de `POST /api/session` (`{data: Session.Info}`):
 
 ```json

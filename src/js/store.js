@@ -454,7 +454,9 @@ export function upsertSession(session) {
   if (index === -1) next = [...list, session];
   else {
     next = list.slice();
-    next[index] = session;
+    // Un evento parcial sin título no debe borrar el nombre ya conocido
+    // (título automático del servidor o renombre manual del usuario).
+    next[index] = session.title ? session : { ...list[index], ...session, title: list[index].title };
   }
   set({ [key]: next });
 }

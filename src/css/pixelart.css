@@ -992,6 +992,23 @@ body.is-resizing {
   color: var(--accent);
 }
 
+.session-switch-row { display: flex; align-items: stretch; }
+.session-switch-row .session-switch-btn { flex: 1; }
+.modal-body > .session-switch-row:last-child .session-switch-btn { border-bottom: none; }
+.session-switch-rename { flex: none; align-self: center; margin-right: 8px; }
+
+.rename-session-input {
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+.rename-session-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
 /* =========================================================== responsive ==== */
 
 @media (max-width: 1180px) {

@@ -1,14 +1,19 @@
 'use strict';
 
 /**
- * Imágenes y archivos de texto en el chat: arrastrar y soltar, pegar o elegir
- * archivos. Las imágenes se reducen si son enormes y se abren en un visor.
+ * Imágenes, vídeos y archivos de texto en el chat: arrastrar y soltar, pegar o
+ * elegir archivos. Las imágenes se reducen si son enormes; los vídeos se
+ * aceptan tal cual (mp4/webm/mov/mpeg) y se abren en un reproductor.
  */
 
 import { el, clear } from '../util/dom.js';
 import { state } from '../store.js';
 import { toast } from './toast.js';
 import { uiIcon } from '../util/ui-icons.js';
+import {
+  ACCEPT, IMAGE_MIME_BY_EXTENSION, TEXT_MIME_BY_EXTENSION, VIDEO_MIME_BY_EXTENSION,
+  VIDEO_MIMES, extensionOf, isImageFile, isTextFile, isVideoFile, kindForMime,
+} from '../util/attachment-types.js';
 
 const MAX_ATTACHMENTS = 8;
 // Las imágenes se reenvían al proveedor en CADA turno posterior, así que pesan
@@ -18,24 +23,12 @@ const MAX_DIMENSION = 1280;
 const TARGET_BYTES = 600 * 1024;
 const MAX_BYTES = 1024 * 1024;
 // Presupuesto binario total por mensaje: en base64 crece un 33 % y debe caber
-// en el límite de cuerpo del IPC (12 MB) sin fallar al enviar.
-const MAX_TOTAL_BYTES = 3 * 1024 * 1024;
+// en el límite de cuerpo del IPC (12 MB) sin fallar al enviar. Un vídeo de
+// 6 MB ya ocupa 8 MB en base64, así que él solo agota el presupuesto.
+const MAX_TOTAL_BYTES = 6 * 1024 * 1024;
+const MAX_VIDEO_FILE_BYTES = 6 * 1024 * 1024;
 const MAX_TEXT_FILE_BYTES = 256 * 1024;
 const MAX_TEXT_TOTAL_BYTES = 1024 * 1024;
-const ACCEPT = [
-  'image/png,image/jpeg,image/webp,image/gif',
-  '.txt,.md,.markdown,.mdx,.js,.mjs,.cjs,.jsx,.ts,.tsx,.html,.htm,.css,.scss,.less',
-  '.json,.jsonc,.xml,.svg,.yml,.yaml,.toml,.ini,.csv,.log,.py,.cs,.java,.go,.rs',
-  '.sh,.ps1,.sql,.php,.rb,.vue,.svelte,.astro,.env,.gitignore,.dockerfile',
-].join(',');
-const TEXT_EXTENSIONS = new Set(ACCEPT.split(',').filter((item) => item.startsWith('.')).map((item) => item.slice(1)));
-const IMAGE_MIME_BY_EXTENSION = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
-const TEXT_MIME_BY_EXTENSION = {
-  js: 'text/javascript', mjs: 'text/javascript', cjs: 'text/javascript', jsx: 'text/jsx',
-  ts: 'text/typescript', tsx: 'text/typescript', html: 'text/html', htm: 'text/html',
-  md: 'text/markdown', markdown: 'text/markdown', mdx: 'text/markdown',
-  json: 'application/json', jsonc: 'application/json', xml: 'application/xml', svg: 'image/svg+xml',
-};
 
 // ------------------------------------------------------- envío (puente) ----
 // El chat deja los archivos "preparados" justo antes de llamar a onSend y el
@@ -57,7 +50,7 @@ export function rememberSent(sessionID, text, files) {
       src: file.dataUrl,
       name: file.name,
       mime: file.mime,
-      kind: file.kind || (/^image\//i.test(String(file.mime || '')) || /^data:image\//i.test(String(file.dataUrl || '')) ? 'image' : 'text'),
+      kind: file.kind || kindForMime(file.mime, file.dataUrl),
     })),
   });
   if (sent.length > 30) sent.shift();
@@ -84,16 +77,21 @@ export function attachmentsOfMessage(message, sessionID) {
   const candidates = [message.files, message.attachments, message.images, message.parts].filter(Array.isArray).flat();
   for (const item of candidates) {
     if (!item) continue;
-    const src = item.uri || item.url || item.src || item.source?.url || item.data;
-    const mime = item.mime || item.mediaType || item.type || '';
+    const mime = String(item.mime || item.mediaType || item.type || '');
+    let src = item.uri || item.url || item.src || item.source?.url || '';
+    if (!src && typeof item.data === 'string' && item.data) {
+      // Formato del servidor al recargar el historial: base64 suelto + mime.
+      src = item.data.startsWith('data:') ? item.data : (mime.includes('/') ? `data:${mime};base64,${item.data}` : '');
+    }
     if (!src || typeof src !== 'string') continue;
-    if (/^data:(?:image|text|application)\//i.test(src)) {
+    if (/^data:(?:image|video|text|application)\//i.test(src)) {
       const dataMime = /^data:([^;,]+)/i.exec(src)?.[1] || '';
+      const effectiveMime = mime.startsWith('data:') || !mime.includes('/') ? (dataMime || mime) : mime;
       result.push({
         src,
         name: item.name || item.filename || 'archivo',
-        mime: String(mime).startsWith('data:') || !String(mime).includes('/') ? (dataMime || mime) : mime,
-        kind: /^data:image\//i.test(src) ? 'image' : 'text',
+        mime: effectiveMime,
+        kind: kindForMime(effectiveMime, src),
       });
     }
   }
@@ -103,6 +101,11 @@ export function attachmentsOfMessage(message, sessionID) {
 /** Imágenes de un mensaje de usuario, sea cual sea el formato en que lleguen. */
 export function imagesOfMessage(message, sessionID) {
   return attachmentsOfMessage(message, sessionID).filter((file) => file.kind === 'image');
+}
+
+/** Vídeos de un mensaje de usuario, sea cual sea el formato en que lleguen. */
+export function videosOfMessage(message, sessionID) {
+  return attachmentsOfMessage(message, sessionID).filter((file) => file.kind === 'video');
 }
 
 // ---------------------------------------------------- normalización de archivos ----
@@ -131,19 +134,6 @@ function humanSize(bytes) {
 }
 
 let counter = 0;
-
-function extensionOf(file) {
-  return String(file.name || '').split(/[\\/]/).pop()?.split('.').pop()?.toLowerCase() || '';
-}
-
-function isImageFile(file) {
-  return /^image\/(png|jpe?g|webp|gif)$/i.test(file.type)
-    || Object.hasOwn(IMAGE_MIME_BY_EXTENSION, extensionOf(file));
-}
-
-function isTextFile(file) {
-  return TEXT_EXTENSIONS.has(extensionOf(file));
-}
 
 function bytesToBase64(bytes) {
   let binary = '';
@@ -219,6 +209,76 @@ function imageName(file, ext) {
   return `${base}.${ext}`;
 }
 
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  const total = Math.round(seconds);
+  const minutes = Math.floor(total / 60);
+  const rest = String(total % 60).padStart(2, '0');
+  return minutes > 0 ? `${minutes}:${rest}` : `0:${rest}`;
+}
+
+/**
+ * Metadatos de un data URL de vídeo: duración, tamaño y un fotograma de
+ * muestra como miniatura. Todo es opcional: si el códec no se puede leer en
+ * el navegador se sigue aceptando el archivo sin miniatura.
+ */
+async function videoMetadata(dataUrl) {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'metadata';
+  const loaded = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('metadatos de vídeo agotados')), 8000);
+    video.onloadedmetadata = () => { clearTimeout(timer); resolve(); };
+    video.onerror = () => { clearTimeout(timer); reject(new Error('metadatos de vídeo no disponibles')); };
+  });
+  video.src = dataUrl;
+  await loaded;
+  const meta = { duration: video.duration || 0, width: video.videoWidth || 0, height: video.videoHeight || 0 };
+  try {
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 3000);
+      video.onseeked = () => { clearTimeout(timer); resolve(); };
+      video.currentTime = Math.min(0.5, Math.max(0, (video.duration || 0) / 4));
+    });
+    const scale = Math.min(1, 192 / Math.max(1, video.videoWidth));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    meta.poster = canvas.toDataURL('image/jpeg', 0.7);
+  } catch { /* sin miniatura */ }
+  video.removeAttribute('src');
+  video.load();
+  return meta;
+}
+
+async function fileToVideo(file) {
+  const mime = VIDEO_MIMES.has(String(file.type || '').toLowerCase())
+    ? file.type.toLowerCase()
+    : VIDEO_MIME_BY_EXTENSION[extensionOf(file)];
+  if (!mime) throw new Error(`${file.name || 'Vídeo'}: formato de vídeo no admitido`);
+  if (file.size > MAX_VIDEO_FILE_BYTES) {
+    throw new Error(`${file.name}: máximo ${humanSize(MAX_VIDEO_FILE_BYTES)} por vídeo`);
+  }
+  const dataUrl = await readAsDataURL(file);
+  let meta = {};
+  try { meta = await videoMetadata(dataUrl); } catch { /* se acepta sin metadatos */ }
+  counter += 1;
+  return {
+    id: `vid${Date.now().toString(36)}${counter}`,
+    kind: 'video',
+    name: file.name || 'vídeo.mp4',
+    mime,
+    dataUrl,
+    bytes: file.size,
+    duration: meta.duration || 0,
+    width: meta.width || 0,
+    height: meta.height || 0,
+    poster: meta.poster || null,
+  };
+}
+
 async function fileToText(file) {
   if (file.size > MAX_TEXT_FILE_BYTES) throw new Error(`${file.name}: máximo ${humanSize(MAX_TEXT_FILE_BYTES)} por archivo de texto`);
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -248,7 +308,8 @@ export function openLightbox(items, startIndex = 0) {
   let drag = null;
 
   const img = el('img', { class: 'lightbox-img', draggable: 'false', alt: '' });
-  const stage = el('div', { class: 'lightbox-stage' }, [img]);
+  const videoEl = el('video', { class: 'lightbox-video', controls: true, preload: 'auto', hidden: true });
+  const stage = el('div', { class: 'lightbox-stage' }, [img, videoEl]);
   const label = el('span', { class: 'lightbox-name' });
   const count = el('span', { class: 'lightbox-count' });
   const zoomLabel = el('span', { class: 'lightbox-zoom', text: '100%' });
@@ -271,11 +332,26 @@ export function openLightbox(items, startIndex = 0) {
   const show = (next) => {
     index = (next + items.length) % items.length;
     const item = items[index];
-    img.src = item.src;
-    label.textContent = item.name || 'imagen';
+    const isVideo = item.kind === 'video' || /^data:video\//i.test(item.src || '');
+    img.hidden = isVideo;
+    videoEl.hidden = !isVideo;
+    label.textContent = item.name || (isVideo ? 'vídeo' : 'imagen');
     count.textContent = items.length > 1 ? `${index + 1} / ${items.length}` : '';
     info.textContent = '';
-    img.onload = () => { info.textContent = `${img.naturalWidth}\u00d7${img.naturalHeight}`; };
+    if (isVideo) {
+      videoEl.pause();
+      if (videoEl.src !== item.src) videoEl.src = item.src;
+      videoEl.onloadedmetadata = () => {
+        const time = formatDuration(videoEl.duration);
+        const size = videoEl.videoWidth && videoEl.videoHeight ? `${videoEl.videoWidth}×${videoEl.videoHeight}` : '';
+        info.textContent = [size, time].filter(Boolean).join(' · ');
+      };
+      videoEl.play?.().catch(() => { /* el usuario puede darle a reproducir */ });
+    } else {
+      videoEl.pause();
+      img.src = item.src;
+      img.onload = () => { info.textContent = `${img.naturalWidth}\u00d7${img.naturalHeight}`; };
+    }
     reset();
   };
   const close = () => {
@@ -283,9 +359,10 @@ export function openLightbox(items, startIndex = 0) {
     root.remove();
   };
   const download = () => {
+    const item = items[index];
     const link = document.createElement('a');
-    link.href = items[index].src;
-    link.download = items[index].name || 'imagen.png';
+    link.href = item.src;
+    link.download = item.name || (item.kind === 'video' || /^data:video\//i.test(item.src || '') ? 'video.mp4' : 'imagen.png');
     link.click();
   };
   const onKey = (event) => {
@@ -306,7 +383,7 @@ export function openLightbox(items, startIndex = 0) {
     zoomBy(event.deltaY < 0 ? 1.15 : 1 / 1.15, event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2);
   }, { passive: false });
   stage.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || event.target === videoEl) return;
     drag = { x: event.clientX, y: event.clientY, tx, ty };
     stage.setPointerCapture(event.pointerId);
     stage.classList.add('is-dragging');
@@ -322,6 +399,7 @@ export function openLightbox(items, startIndex = 0) {
   stage.addEventListener('pointercancel', endDrag);
   stage.addEventListener('dblclick', () => { if (scale === 1) zoomBy(2.5); else reset(); });
   stage.addEventListener('click', (event) => { if (event.target === stage && scale === 1 && !drag) close(); });
+  // Los clics sobre el reproductor no deben cerrar el visor ni arrastrarlo.
 
   const button = (text, title, handler) => el('button', { class: 'lightbox-btn', type: 'button', title, 'aria-label': title, text, onClick: handler });
   const root = el('div', { class: 'lightbox', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Visor de imágenes' }, [
@@ -361,8 +439,8 @@ export function mountAttachments({ chat, composer, input, actions, onChange }) {
   const picker = el('input', { type: 'file', accept: ACCEPT, multiple: 'true', class: 'att-file-input', hidden: true });
   const attachButton = el('button', {
     class: 'btn-icon att-btn', id: 'attach-btn', type: 'button',
-    title: 'Adjuntar imágenes o archivos de texto/código',
-    'aria-label': 'Adjuntar imágenes o archivos de texto/código',
+    title: 'Adjuntar imágenes, vídeos o archivos de texto/código',
+    'aria-label': 'Adjuntar imágenes, vídeos o archivos de texto/código',
     onClick: () => picker.click(),
   }, [uiIcon('clip', 16)]);
   (actions || composer).insertBefore(attachButton, (actions || composer).firstChild);
@@ -371,7 +449,7 @@ export function mountAttachments({ chat, composer, input, actions, onChange }) {
   const overlay = el('div', { class: 'chat-drop', hidden: true }, [
     el('div', { class: 'chat-drop-card' }, [
       uiIcon('clip', 28),
-      el('strong', { text: 'Suelta imágenes o archivos de texto aquí' }),
+      el('strong', { text: 'Suelta imágenes, vídeos o archivos de texto aquí' }),
       el('span', { text: 'Se a\u00f1adir\u00e1n al contexto del siguiente mensaje' }),
     ]),
   ]);
@@ -380,14 +458,27 @@ export function mountAttachments({ chat, composer, input, actions, onChange }) {
   function modelWarning() {
     const model = (state.models || []).find((item) => item.providerID === state.selection?.providerID
       && (item.modelID === state.selection?.modelID || item.id === state.selection?.modelID));
-    if (!model) return '';
-    if (!pending.some((file) => file.kind === 'image')) return '';
+    if (!model || pending.length === 0) return '';
     const input = model.modalities?.input ?? model.capabilities?.input;
-    const supports = Array.isArray(input) ? input.includes('image') : (input && typeof input === 'object' ? input.image : undefined);
-    if (supports === false || (model.attachment === false && supports === undefined)) {
-      return 'El modelo actual no declara soporte de im\u00e1genes: cambia de modelo o OpenCode las ignorar\u00e1.';
+    // Array: lista de modalidades admitidas. Objeto: {image: bool, video: bool, ...}.
+    const supports = (kind) => {
+      if (Array.isArray(input)) return input.length === 0 ? undefined : input.includes(kind);
+      if (input && typeof input === 'object') return typeof input[kind] === 'boolean' ? input[kind] : undefined;
+      return undefined;
+    };
+    const warnings = [];
+    if (pending.some((file) => file.kind === 'image') && supports('image') === false) {
+      warnings.push('El modelo actual no declara soporte de imágenes: cambia de modelo o OpenCode las ignorará.');
     }
-    return '';
+    if (pending.some((file) => file.kind === 'video') && supports('video') === false) {
+      warnings.push('El modelo actual no declara soporte de vídeo: cambia de modelo o OpenCode lo ignorará.');
+    }
+    const hasMedia = pending.some((file) => file.kind === 'image' || file.kind === 'video');
+    if (warnings.length === 0 && hasMedia && model.attachment === false
+      && supports('image') === undefined && supports('video') === undefined) {
+      warnings.push('El modelo actual no declara soporte de adjuntos: cambia de modelo o OpenCode los ignorará.');
+    }
+    return warnings.join(' ');
   }
 
   function render() {
@@ -399,7 +490,9 @@ export function mountAttachments({ chat, composer, input, actions, onChange }) {
     pending.forEach((file, position) => {
       const meta = file.kind === 'image'
         ? `${file.width}\u00d7${file.height} \u00b7 ${humanSize(file.bytes)}`
-        : humanSize(file.bytes);
+        : file.kind === 'video'
+          ? [formatDuration(file.duration), humanSize(file.bytes)].filter(Boolean).join(' \u00b7 ')
+          : humanSize(file.bytes);
       list.appendChild(el('div', {
         class: `att-item ${file.kind === 'text' ? 'att-text-item' : ''}`,
         title: `${file.name} \u00b7 ${meta}`,
@@ -409,7 +502,17 @@ export function mountAttachments({ chat, composer, input, actions, onChange }) {
             src: file.dataUrl, alt: file.name,
             onClick: () => openLightbox(pending.filter((item) => item.kind === 'image').map((item) => ({ src: item.dataUrl, name: item.name })), pending.filter((item) => item.kind === 'image').indexOf(file)),
           })
-          : el('div', { class: 'att-text-content' }, [uiIcon('files', 24), el('span', { text: file.name })]),
+          : file.kind === 'video'
+            ? (file.poster
+              ? el('img', {
+                src: file.poster, alt: file.name, title: 'Clic para reproducir',
+                onClick: () => openLightbox(pending.filter((item) => item.kind === 'video').map((item) => ({ src: item.dataUrl, name: item.name, kind: 'video' })), pending.filter((item) => item.kind === 'video').indexOf(file)),
+              })
+              : el('video', {
+                src: file.dataUrl, muted: true, preload: 'metadata', class: 'att-video-thumb', title: 'Clic para reproducir',
+                onClick: () => openLightbox(pending.filter((item) => item.kind === 'video').map((item) => ({ src: item.dataUrl, name: item.name, kind: 'video' })), pending.filter((item) => item.kind === 'video').indexOf(file)),
+              }))
+            : el('div', { class: 'att-text-content' }, [uiIcon('files', 24), el('span', { text: file.name })]),
         el('button', { class: 'att-remove', type: 'button', 'aria-label': 'Quitar archivo', text: '\u2715', onClick: () => remove(file.id) }),
         el('span', { class: 'att-meta', text: meta }),
       ]));
@@ -423,7 +526,7 @@ export function mountAttachments({ chat, composer, input, actions, onChange }) {
       el('div', { class: 'att-foot' }, [
         el('span', {
           class: 'att-count',
-          text: `${pending.length} archivo${pending.length === 1 ? '' : 's'} · ${humanSize(uploadBytes)} a subir · clic en imágenes para ampliar`,
+          text: `${pending.length} archivo${pending.length === 1 ? '' : 's'} · ${humanSize(uploadBytes)} a subir · clic en imágenes o vídeos para ampliar`,
           title: 'Peso del mensaje con los adjuntos (base64). Los adjuntos se reenvían en cada turno posterior: compactar el contexto también los reduce.',
         }),
         warning ? el('span', { class: 'att-warn', text: `\u26a0 ${warning}` }) : null,
@@ -445,7 +548,7 @@ export function mountAttachments({ chat, composer, input, actions, onChange }) {
 
   async function addFiles(files) {
     const selected = [...files].filter(Boolean);
-    const accepted = selected.filter((file) => isImageFile(file) || isTextFile(file));
+    const accepted = selected.filter((file) => isImageFile(file) || isVideoFile(file) || isTextFile(file));
     const skipped = selected.length - accepted.length;
     if (skipped > 0) toast(`${skipped} archivo(s) omitido(s): formato no admitido.`, 'warn');
     if (accepted.length === 0) return;
@@ -460,6 +563,8 @@ export function mountAttachments({ chat, composer, input, actions, onChange }) {
         let attachment;
         if (isImageFile(file)) {
           attachment = await fileToImage(file);
+        } else if (isVideoFile(file)) {
+          attachment = await fileToVideo(file);
         } else {
           if (file.size > MAX_TEXT_FILE_BYTES) throw new Error(`${file.name}: máximo ${humanSize(MAX_TEXT_FILE_BYTES)} por archivo`);
           if (textBytes + file.size > MAX_TEXT_TOTAL_BYTES) throw new Error(`Los archivos de texto superan el límite conjunto de ${humanSize(MAX_TEXT_TOTAL_BYTES)}`);
@@ -489,9 +594,10 @@ export function mountAttachments({ chat, composer, input, actions, onChange }) {
   // pegar im\u00e1genes desde el portapapeles
   input.addEventListener('paste', (event) => {
     const files = [...(event.clipboardData?.items || [])]
-      .filter((item) => item.kind === 'file' && /^image\//i.test(item.type))
+      .filter((item) => item.kind === 'file')
       .map((item) => item.getAsFile())
-      .filter(Boolean);
+      .filter(Boolean)
+      .filter((file) => isImageFile(file) || isVideoFile(file));
     if (files.length === 0) return;
     event.preventDefault();
     addFiles(files);
