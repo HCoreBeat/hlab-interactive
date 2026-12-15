@@ -7,6 +7,7 @@ const modelDirectory = path.join(__dirname, '..', 'model', 'Kokoro-82M-v1.0-ONNX
 const requiredFiles = [
   path.join(modelDirectory, 'onnx', 'model.onnx'),
   path.join(modelDirectory, 'tokenizer.json'),
+  path.join(modelDirectory, 'onnx', 'model_uint8f16.onnx'),
 ];
 const expectedLanguagePrefixes = ['a', 'b', 'e', 'f', 'h', 'i', 'j', 'p', 'z'];
 
@@ -53,4 +54,4 @@ if (!voiceFiles.includes('ef_dora.bin')) {
   process.exit(1);
 }
 
-console.log(`[kokoro] Assets listos: model.onnx, tokenizer.json y ${voiceFiles.length} voces.`);
+console.log(`[kokoro] Assets listos: model.onnx, model_uint8f16.onnx, tokenizer.json y ${voiceFiles.length} voces.`);

@@ -153,25 +153,28 @@ Antes de subir cambios, comprueba que `.gitignore` excluye `node_modules/`, `dis
   verde y ámbar). `Esc` cierra primero el diff abierto y solo después el panel lateral.
   Todo se ejecuta con `git` del sistema acotado a la carpeta del proyecto y sin shell.
 - **Lectura en voz alta**: limpia Markdown/código y genera voz local con Kokoro-82M
-  (`model.onnx`, ONNX Runtime nativo y eSpeak NG) en un worker separado para mantener
+  (modelo ONNX, ONNX Runtime nativo y eSpeak NG) en un worker separado para mantener
   receptiva la interfaz durante la síntesis. Español usa `ef_dora` por defecto; Ajustes
   permite elegir voces de inglés, español, francés, hindi, italiano, japonés, portugués y
-  chino, además de la velocidad. El primer uso carga el modelo fp32 de 326 MB en memoria;
-  el runtime nativo acelera la generación de audio y aumenta el tamaño de la distribución.
+  chino, además de la velocidad. En desarrollo se usa el modelo fp32 de 326 MB; la
+  distribución usa el modelo `model_uint8f16.onnx` de 109 MB para reducir su tamaño. El
+  runtime nativo acelera la generación de audio.
   La distribución del fonemizador eSpeak NG usa GPL-3.0; consulta sus avisos y licencia
   antes de redistribuir la aplicación.
 - **Assets de Kokoro**: coloca los archivos en
   `model/Kokoro-82M-v1.0-ONNX/`. El empaquetado usa `tokenizer.json`,
-  `onnx/model.onnx` y todos los `voices/*.bin`. Se pueden quitar de `onnx/` las variantes
-  que no se empaquetan: `model_fp16.onnx`, `model_q4.onnx`, `model_q4f16.onnx`,
-  `model_q8f16.onnx`, `model_quantized.onnx`, `model_uint8.onnx` y
-  `model_uint8f16.onnx`. `config.json`, `tokenizer_config.json`, `README.md` y
+  `onnx/model_uint8f16.onnx` (se instala como `onnx/model.onnx`) y todos los `voices/*.bin`.
+  Para desarrollo también hace falta `onnx/model.onnx`. Se pueden quitar de `onnx/` las
+  variantes que no se usan: `model_fp16.onnx`, `model_q4.onnx`, `model_q4f16.onnx`,
+  `model_q8f16.onnx`, `model_quantized.onnx` y `model_uint8.onnx`. `config.json`,
+  `tokenizer_config.json`, `README.md` y
   `.gitattributes` tampoco se usan en ejecución. No elimines ningún `.bin` si quieres
   conservar todas las voces e idiomas. La carpeta `/model/` está excluida de Git; descarga
   los assets por separado desde [onnx-community/Kokoro-82M-ONNX en Hugging Face](https://huggingface.co/onnx-community/Kokoro-82M-ONNX)
-  y copia `tokenizer.json`, `onnx/model.onnx` y la carpeta `voices/` dentro de
-  `model/Kokoro-82M-v1.0-ONNX/`. Deben estar presentes localmente antes de ejecutar
-  `npm run pack` o `npm run dist`; el chequeo de assets detiene el empaquetado si faltan.
+  y copia `tokenizer.json`, `onnx/model.onnx`, `onnx/model_uint8f16.onnx` y la carpeta
+  `voices/` dentro de `model/Kokoro-82M-v1.0-ONNX/`. Deben estar presentes localmente antes
+  de ejecutar `npm run pack` o `npm run dist`; el chequeo de assets detiene el empaquetado
+  si faltan.
 - **Terminal**: consola directa de **PowerShell en la raíz del proyecto** (sin pasar por la
   sesión del agente). La caja de comandos es grande y acepta varias líneas (`Enter` ejecuta,
   `Mayús+Enter` añade línea); muestra la carpeta actual, salida en vivo, código de salida,
